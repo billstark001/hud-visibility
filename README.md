@@ -32,7 +32,7 @@ Invalid settings are logged and the existing file is preserved; defaults are use
 
 ## Version matrix
 
-The initial matrix keeps every default version of the upstream template, with both loaders:
+Each Minecraft version has separate Fabric and NeoForge builds.
 
 | Minecraft | Java | Fabric API | NeoForge | Cloth Config |
 | --- | --- | --- | --- | --- |
@@ -40,24 +40,23 @@ The initial matrix keeps every default version of the upstream template, with bo
 | 1.21.11 | 21 | 0.141.4+1.21.11 | 21.11.44 | 21.11.160 |
 | 26.2 | 25 | 0.152.2+26.2 | 26.2.0.37-beta | 26.2.155 |
 | 26.3 | 25 | 0.161.0+26.3 | 26.3.0.6-beta | 26.3.159 |
+| 26.4 | 25 | 0.169.4+26.4 | 26.4.0.34-beta | 26.4.173 |
+| 26.4.1 | 25 | 0.170.1+26.4.1 | 26.4.1.5-beta | 26.4.173 |
 
-Eight separate JARs are produced. Minecraft versions are deliberately exact in the metadata.
-As checked on 2026-10-28, [Fabric metadata](https://meta.fabricmc.net/v2/versions/game) includes 26.4 snapshots,
-but [Cloth Config's Maven metadata](https://maven.shedaniel.me/me/shedaniel/cloth/cloth-config-fabric/maven-metadata.xml)
-has no 26.4 release, and [NeoForge Maven](https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml)
-has no published 26.4 artifact. This version stops at 26.3; snapshot support is deferred.
+Choose the JAR for your exact Minecraft version, including the patch number.
+Fabric builds for 26.4 and 26.4.1 require Fabric Loader 0.20.0 or newer.
 
 ## Build and verify
 
-Run Gradle with JDK 21 or newer (25 recommended); toolchains select Java 21/25 for the appropriate target.
+Run Gradle with JDK 25. Toolchains select Java 21 or 25 for each target.
 
 ```powershell
 .\gradlew.bat testAll collectArtifacts --no-parallel
 ```
 
 Use `./gradlew` on Linux/macOS. Output: `build/distributions/hud-visibility-0.1.0+<minecraft>-<loader>.jar`.
-Individual tasks look like `:versions:fabric-1.21.1:build` or `:versions:neoforge-26.3:runClient`.
-`verifyArtifacts` checks all eight artifacts, their dependencies, entrypoints, mixins, translations, and Java levels.
+Individual tasks look like `:versions:fabric-26.4:build` or `:versions:neoforge-26.4.1:runClient`.
+`verifyArtifacts` checks all artifacts, their dependencies, entrypoints, mixins, translations, and Java levels.
 Unit tests cover policy combinations, independent feature switches, staged edits, persistence, missing settings, and malformed files.
 
 `scripts/run-local-client-smoke.ps1` launches the selected graphical clients, checks startup logs for initialization and Mixin errors, and stops only the processes it started.
@@ -79,7 +78,8 @@ Based on [billstark001/multi-version-loader-example-mod](https://github.com/bill
 
 ## CI and releases
 
-CI checks workflow syntax, the Gradle wrapper, unit tests, all eight builds, Mixin targets, metadata, translations and release packaging.
-Tagging `v<mod_version>` publishes a GitHub Release with the eight matching JARs, SHA-256 checksums and a source/artifact manifest.
+CI checks workflow syntax, the Gradle wrapper, unit tests, all builds, Mixin targets, metadata, translations and release packaging.
+Tagging `v<mod_version>` publishes a GitHub Release with all matching JARs, SHA-256 checksums and a source/artifact manifest.
+Supplemental releases use a separate tag such as `mc-26.4-v0.1.0` and include only the selected Minecraft series.
 Modrinth publishing is an explicit option on a manual release run; configure `MODRINTH_PROJECT_ID` and `MODRINTH_TOKEN` first.
 See [docs/RELEASING.md](docs/RELEASING.md) for validation, tagging and retry instructions.

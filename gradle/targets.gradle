@@ -57,5 +57,39 @@ ext.targets = [
         mixinJava           : "JAVA_25",
         remappedFabric      : false,
         preprocessorVersion : 260300
+    ],
+    "26.4": [
+        minecraft           : "26.4",
+        clientJvmArgs       : ["-XX:StackShadowPages=32", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED"],
+        javaVersion         : 25,
+        fabricLoader        : "0.20.1",
+        fabricLoaderMin     : "0.20.0",
+        fabricApi           : "0.169.4+26.4",
+        clothConfig         : "26.4.173",
+        modMenu             : "22.0.0-rc.3",
+        neoForge            : "26.4.0.34-beta",
+        minecraftRange      : "26.4",
+        minecraftNeoRange   : "[26.4]",
+        neoForgeRange       : "[26.4.0.34-beta,26.4.1)",
+        mixinJava           : "JAVA_25",
+        remappedFabric      : false,
+        preprocessorVersion : 260400
+    ],
+    "26.4.1": [
+        minecraft           : "26.4.1",
+        clientJvmArgs       : ["-XX:StackShadowPages=32", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED"],
+        javaVersion         : 25,
+        fabricLoader        : "0.20.1",
+        fabricLoaderMin     : "0.20.0",
+        fabricApi           : "0.170.1+26.4.1",
+        clothConfig         : "26.4.173",
+        modMenu             : "22.0.0-rc.3",
+        neoForge            : "26.4.1.5-beta",
+        minecraftRange      : "26.4.1",
+        minecraftNeoRange   : "[26.4.1]",
+        neoForgeRange       : "[26.4.1.5-beta,26.4.2)",
+        mixinJava           : "JAVA_25",
+        remappedFabric      : false,
+        preprocessorVersion : 260401
     ]
 ]

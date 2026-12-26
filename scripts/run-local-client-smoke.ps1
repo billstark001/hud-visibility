@@ -2,12 +2,14 @@
 param(
     [ValidateSet("fabric", "neoforge")]
     [string[]]$Loader = @("fabric", "neoforge"),
-    [string[]]$MinecraftVersion = @("1.21.1", "1.21.11", "26.2", "26.3"),
+    [string[]]$MinecraftVersion,
     [ValidateRange(30, 900)]
     [int]$TimeoutSeconds = 180,
     [switch]$NestedGradle
 )
 $ErrorActionPreference = "Stop"
+$supported = @("1.21.1", "1.21.11", "26.2", "26.3", "26.4", "26.4.1")
+if (-not $MinecraftVersion) { $MinecraftVersion = $supported }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $evidenceDirectory = Join-Path $projectRoot "build/client-smoke"
 New-Item -ItemType Directory -Path $evidenceDirectory -Force | Out-Null
@@ -21,7 +23,7 @@ function Stop-SmokeProcessTree {
 }
 foreach ($currentLoader in $Loader) {
     foreach ($version in $MinecraftVersion) {
-        if ($version -notin @("1.21.1", "1.21.11", "26.2", "26.3")) { throw "Unknown target: $version" }
+        if ($version -notin $supported) { throw "Unknown target: $version" }
         $target = "$currentLoader-$version"
         $gameLog = Join-Path $projectRoot "run/$target/logs/latest.log"
         $stdout = Join-Path $evidenceDirectory "$target.out.log"

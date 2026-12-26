@@ -149,6 +149,8 @@ tasks.register("verifyArtifacts") {
                     require(metadata.id == rootProject.mod_id, "Incorrect Fabric mod ID")
                     require(metadata.version == expectedVersion, "Incorrect Fabric version")
                     require(metadata.depends.minecraft == artifact.target.minecraftRange, "Incorrect Fabric target")
+                    require(metadata.depends.fabricloader == ">=${artifact.target.fabricLoaderMin ?: rootProject.fabric_loader_min_version}",
+                        "Incorrect Fabric Loader requirement")
                     require(metadata.depends.java == ">=${artifact.target.javaVersion}", "Incorrect Fabric Java requirement")
                     metadata.entrypoints.values().flatten().each { entrypoint ->
                         require(archive.getEntry(entrypoint.replace(".", "/") + ".class") != null,
@@ -160,6 +162,8 @@ tasks.register("verifyArtifacts") {
                     require(metadata.contains('version="' + expectedVersion + '"'), "Incorrect NeoForge version")
                     require(metadata.contains('versionRange="' + artifact.target.minecraftNeoRange + '"'),
                         "Incorrect NeoForge Minecraft target")
+                    require(metadata.contains('versionRange="' + artifact.target.neoForgeRange + '"'),
+                        "Incorrect NeoForge loader requirement")
                     require(metadata.contains('modId="cloth_config"'), "Missing Cloth Config dependency")
                     require(!metadata.contains('\${'), "Unexpanded NeoForge metadata")
                     ["HudVisibilityNeoForge", "HudVisibilityNeoForgeClient"].each { entrypoint ->

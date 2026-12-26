@@ -36,7 +36,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Test release validation
         run: python3 -m unittest discover -s tests/release -v
-      - name: Test and verify all eight targets
+      - name: Test and verify all targets
         run: ./gradlew testAll collectArtifacts writeTargetManifest --no-parallel --stacktrace
       - name: Verify release packaging
         run: python3 scripts/prepare-release.py

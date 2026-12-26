@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Added separate Fabric and NeoForge builds for Minecraft 26.4 and 26.4.1. Hiding a name tag on these versions preserves the camera distance used to render entity shadows.
 - Independent visibility settings for HUD-visible and HUD-hidden (F1) states.
 - F3+B hitboxes, F3+G chunk borders, player names, other entity names, text-display names/content, and first-person hands/items.
 - Cloth Config screen, Options entry, Fabric Mod Menu integration, and NeoForge config integration.

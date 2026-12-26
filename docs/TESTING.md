@@ -11,6 +11,7 @@ Build with `testAll collectArtifacts --no-parallel` before starting runtime chec
 6. Enable hands in the F1 category: hands/items remain visible while HUD is hidden. Disable hands in the HUD-visible category: both disappear with the HUD still visible. Verify maps, both hands, first/third person, sleeping, and spectator mode.
 7. Change unrelated debug settings (such as the octree) and verify that this mod does not suppress them.
 8. Optional future compatibility pass: repeat with version-matched Iris/Sodium and a shader pack. This is not part of the initial verified claims.
+9. On 26.4 and 26.4.1, enable entity shadows and hide a named mob's name. Walk toward and away from it and verify that its shadow fades at the same distance with the name shown and hidden.
 
 Example text display commands (adapt NBT component syntax to the game's version):
 `/summon minecraft:text_display ~ ~1 ~ {text:'"HUD Visibility test"',CustomName:'"Display name"',CustomNameVisible:1b}`

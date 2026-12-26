@@ -84,7 +84,8 @@ tasks.register("verifyMixinTargets") {
                                                 return "L${insn.owner};${insn.name}${insn.desc}" == at.target
                                             }
                                             if (at.value == "FIELD" && insn instanceof FieldInsnNode) {
-                                                return "L${insn.owner};${insn.name}:${insn.desc}" == at.target
+                                                return (at.opcode == null || at.opcode == insn.opcode) &&
+                                                    "L${insn.owner};${insn.name}:${insn.desc}" == at.target
                                             }
                                             false
                                         }

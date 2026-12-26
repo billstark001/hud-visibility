@@ -60,7 +60,7 @@ dependencies {
         modImplementation("me.shedaniel.cloth:cloth-config-fabric:${target.clothConfig}") { exclude group: "net.fabricmc.fabric-api" }
         modCompileOnly "com.terraformersmc:modmenu:${target.modMenu}"
     } else {
-        implementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
+        implementation "net.fabricmc:fabric-loader:${target.fabricLoader ?: rootProject.fabric_loader_version}"
         implementation "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}"
         implementation("me.shedaniel.cloth:cloth-config-fabric:${target.clothConfig}") { exclude group: "net.fabricmc.fabric-api" }
         compileOnly "com.terraformersmc:modmenu:${target.modMenu}"

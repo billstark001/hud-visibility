@@ -36,7 +36,7 @@ def resourceProperties = [
     modAuthor          : rootProject.mod_author,
     minecraftRange     : target.minecraftRange,
     minecraftNeoRange  : target.minecraftNeoRange,
-    fabricLoaderRange  : ">=${rootProject.fabric_loader_min_version}",
+    fabricLoaderRange  : ">=${target.fabricLoaderMin ?: rootProject.fabric_loader_min_version}",
     neoForgeRange      : target.neoForgeRange,
     neoForgeIconProperty: target.preprocessorVersion >= 260300 ? "iconFile" : "logoFile",
     javaVersion        : target.javaVersion,

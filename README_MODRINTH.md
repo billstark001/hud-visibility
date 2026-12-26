@@ -9,5 +9,6 @@ F3 toggle states are preserved. Octrees and other debug renderers are unaffected
 Requires **Cloth Config**, plus **Fabric API** on Fabric. Configure through **Options → HUD Visibility**, Mod Menu, or NeoForge's Mods screen.
 Supports English, Simplified Chinese, Traditional Chinese, and Japanese.
 
-Minecraft 1.21.1, 1.21.11, 26.2, and 26.3; Fabric and NeoForge. Install the exact matching artifact.
+Minecraft 1.21.1, 1.21.11, 26.2, 26.3, 26.4, and 26.4.1 on Fabric and NeoForge. Install the JAR for your exact game version and loader.
+On 26.4 and 26.4.1, use Java 25 and Cloth Config 26.4.173 or newer. Fabric requires Fabric Loader 0.20.0 or newer.
 Shader compatibility is designed around narrow geometry-generation hooks but has not been tested with Iris/Sodium or shader packs.
