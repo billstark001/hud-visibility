@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish or retry (for example, v0.1.0)"
+        description: "Existing tag for a full release (v0.1.0) or additional builds (mc-26.4-v0.1.0)"
         required: true
         type: string
       publish_modrinth:
-        description: "Also publish the eight Modrinth versions after GitHub succeeds"
+        description: "Also publish the selected builds to Modrinth after GitHub succeeds"
         required: true
         default: false
         type: boolean
@@ -125,7 +125,7 @@ jobs:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           files: build/release/${{ matrix.file }}
-          name: ${{ needs.build.outputs.release_name }} for Minecraft ${{ matrix.minecraft }} (${{ matrix.loader }})
+          name: HUD Visibility v${{ needs.build.outputs.version }} for Minecraft ${{ matrix.minecraft }} (${{ matrix.loader }})
           version: ${{ needs.build.outputs.version }}+${{ matrix.minecraft }}-${{ matrix.loader }}
           version-type: ${{ needs.build.outputs.channel }}
           changelog-file: build/release/release-notes.md

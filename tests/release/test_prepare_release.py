@@ -50,6 +50,52 @@ class ReleaseBundleTest(unittest.TestCase):
         self.assertEqual(8, len((output / "SHA256SUMS").read_text().splitlines()))
         self.assertIn("Cloth Config", (output / "release-notes.md").read_text(encoding="utf-8"))
 
+    def test_series_release_packages_only_stable_targets_and_replaces_previous_bundle(self):
+        self.targets.extend(["26.4", "26.4.1", "26.4-pre-1", "26.4.1-rc-1", "26.40"])
+        self.fixture("0.1.0")
+        release.prepare(self.root)
+        tag = "mc-26.4-v0.1.0"
+        result = release.prepare(self.root, tag, "new-commit")
+        self.assertEqual(result, release.prepare(self.root, tag, "new-commit"))
+        output = self.root / "build/release"
+        self.assertEqual(result, json.loads((output / "manifest.json").read_text(encoding="utf-8")))
+        self.assertEqual(tag, result["tag"])
+        self.assertEqual("HUD Visibility v0.1.0 for Minecraft 26.4, 26.4.1", result["release_name"])
+        self.assertEqual("0.1.0", result["version"])
+        self.assertEqual("new-commit", result["source_commit"])
+        self.assertFalse(result["prerelease"])
+        expected = {f"hud-visibility-0.1.0+{mc}-{loader}.jar"
+                    for mc in ("26.4", "26.4.1") for loader in ("fabric", "neoforge")}
+        self.assertCountEqual(expected, [entry["file"] for entry in result["artifacts"]])
+        self.assertEqual(expected, {p.name for p in output.glob("*.jar")})
+        sums = (output / "SHA256SUMS").read_text().splitlines()
+        self.assertCountEqual(sums, [f"{hashlib.sha256((output / f).read_bytes()).hexdigest()}  {f}"
+                                    for f in expected])
+        notes = (output / "release-notes.md").read_text(encoding="utf-8")
+        for text in ("v0.1.0", "26.4, 26.4.1", "Cloth Config", "Fabric API"):
+            self.assertIn(text, notes)
+        for text in ("26.3", "26.40", "26.4-pre", "26.4.1-rc", "Independent visibility controls"):
+            self.assertNotIn(text, notes)
+
+    def test_series_release_rejects_invalid_tags_or_no_stable_matches(self):
+        self.targets.extend(["26.4-pre-1", "26.40"])
+        self.fixture("0.1.0")
+        for tag in ("", "mc-26-v0.1.0", "mc-26.4.1-v0.1.0", "mc-26x4-v0.1.0", "mc-26.4-v0.1.1"):
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "Release tag"):
+                release.prepare(self.root, tag)
+        with self.assertRaisesRegex(ValueError, "No stable Minecraft targets"):
+            release.prepare(self.root, "mc-26.4-v0.1.0")
+
+    def test_series_release_still_validates_the_full_distribution_and_changelog(self):
+        tag = "mc-26.3-v0.1.0"
+        (self.root / "build/distributions/hud-visibility-0.1.0+26.2-fabric.jar").unlink()
+        with self.assertRaisesRegex(ValueError, "matrix mismatch"):
+            release.prepare(self.root, tag)
+        self.fixture("0.1.0")
+        (self.root / "CHANGELOG.md").write_text("## 0.1.0\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "empty"):
+            release.prepare(self.root, tag)
+
     def test_rejects_mismatched_tag_without_touching_an_existing_bundle(self):
         release.prepare(self.root)
         original = (self.root / "build/release/manifest.json").read_bytes()

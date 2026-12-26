@@ -37,9 +37,12 @@ def prepare(root, tag=None, source_commit=""):
                 raise ValueError(f"Duplicate Gradle property: {key}")
             properties[key] = value.strip()
     version = properties["mod_version"]
-    tag = tag or f"v{version}"
-    if not VERSION.fullmatch(version) or tag != f"v{version}":
-        raise ValueError("Release tag must be v<mod_version>, using a semantic version")
+    if tag is None:
+        tag = f"v{version}"
+    match = re.fullmatch(r"(?:mc-([0-9]+\.[0-9]+)-)?v" + re.escape(version), tag)
+    if not VERSION.fullmatch(version) or not match:
+        raise ValueError("Release tag must be v<mod_version> or mc-<major>.<minor>-v<mod_version>")
+    series = match[1]
     name = properties["mod_name"]
     base = properties["archives_base_name"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", base):
@@ -68,12 +71,22 @@ def prepare(root, tag=None, source_commit=""):
     if actual != expected:
         raise ValueError(f"Distribution matrix mismatch: missing={expected-actual}, extra={actual-expected}")
     notes = changelog_section((root / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+    if series:
+        stable = re.compile(re.escape(series) + r"(?:\.[0-9]+)?")
+        targets = [target for target in targets if stable.fullmatch(target)]
+        if not targets:
+            raise ValueError(f"No stable Minecraft targets for {series}")
+        entries = [entry for entry in entries if entry["minecraft"] in targets]
+        notes = (f"Additional client builds of [{name} v{version}]"
+                 f"(https://github.com/billstark001/hud-visibility/releases/tag/v{version}) "
+                 f"for Minecraft **{', '.join(targets)}** on Fabric and NeoForge.")
     notes += "\n\n## Installation\n\nChoose the JAR matching your exact Minecraft version and loader. "
     notes += "Install [Cloth Config](https://modrinth.com/mod/cloth-config) for both loaders, "
     notes += "and [Fabric API](https://modrinth.com/mod/fabric-api) on Fabric. "
-    notes += "Configure through **Options → HUD Visibility**, Mod Menu, or NeoForge's Mods screen.\n\n"
-    notes += "Supported Minecraft versions: " + ", ".join(targets) + ". Fabric and NeoForge; client side only.\n"
-    notes += "English, 简体中文, 繁體中文, 日本語. Shader-pack compatibility has not been tested.\n"
+    notes += "Configure through **Options → HUD Visibility**, Mod Menu, or NeoForge's Mods screen.\n"
+    if not series:
+        notes += "\nSupported Minecraft versions: " + ", ".join(targets) + ". Fabric and NeoForge; client side only.\n"
+        notes += "English, 简体中文, 繁體中文, 日本語. Shader-pack compatibility has not been tested.\n"
 
     output = root / "build/release"
     if output.is_symlink() or output.resolve().parent != (root / "build").resolve():
@@ -93,7 +106,10 @@ def prepare(root, tag=None, source_commit=""):
         entry["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
     suffix = version.partition("-")[2].lower()
     channel = "release" if not suffix else "alpha" if "alpha" in suffix else "beta"
-    metadata = {"version": version, "tag": tag, "release_name": f"{name} {tag}",
+    title = f"{name} v{version}"
+    if series:
+        title += f" for Minecraft {', '.join(targets)}"
+    metadata = {"version": version, "tag": tag, "release_name": title,
                 "channel": channel, "prerelease": bool(suffix), "source_commit": source_commit,
                 "artifacts": entries}
     (output / "release-notes.md").write_text(notes, encoding="utf-8", newline="\n")
@@ -106,7 +122,7 @@ def prepare(root, tag=None, source_commit=""):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="Must exactly match v<mod_version>")
+    parser.add_argument("--tag", help="v<mod_version> or mc-<major>.<minor>-v<mod_version>")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()

@@ -1,8 +1,8 @@
 # Releasing
 
 CI validates the Gradle wrapper and GitHub Actions syntax, runs the Java and release-packaging tests,
-builds all eight targets, and checks their injection points, metadata, dependencies and translations.
-Only distributable JARs are included in the release bundle; source/development JARs are excluded.
+builds all targets, and checks their injection points, metadata, dependencies and translations.
+Release bundles include only distributable JARs.
 
 ## Prepare a version
 
@@ -17,8 +17,8 @@ python scripts/prepare-release.py --tag v0.1.0
 ```
 
 Replace the example tag with the version being released. Packaging rejects a mismatched tag/changelog,
-a stale target manifest, missing JARs, or unexpected JARs. Output is in `build/release/`:
-eight runtime JARs, release notes, `SHA256SUMS`, and `manifest.json` containing the source commit and per-file hashes.
+a stale target manifest, missing JARs, or unexpected JARs. The `build/release/` directory contains the selected
+runtime JARs, release notes, `SHA256SUMS`, and `manifest.json` with the source commit and per-file hashes.
 
 ## GitHub first
 
@@ -28,12 +28,35 @@ git push origin v0.1.0
 ```
 
 The **Release** workflow checks out the exact tag, validates it against the version and changelog, tests/builds once,
-then publishes the eight JARs, checksums and manifest to GitHub. A tag push publishes only to GitHub.
-Versions with a suffix become GitHub prereleases; stable versions become regular releases.
-The publishing job alone has `contents: write`; the build receives no publishing secrets.
+then publishes the JARs, checksums and manifest to GitHub. Pushing a `v*` tag publishes only to GitHub.
+Mod versions with a suffix become GitHub prereleases. Stable versions become regular releases.
+Only the GitHub publishing job has `contents: write`. The build receives no publishing secrets.
 
 To retry an existing tag, run **Release → Run workflow**, enter its tag and leave `publish_modrinth` disabled.
 This updates that tag's GitHub Release. Never move an already published tag to different code.
+
+## Add a Minecraft series to an existing mod version
+
+Keep `mod_version` unchanged and use a new tag of the form `mc-<major>.<minor>-v<mod_version>`.
+Run the full build above before checking the supplemental bundle. For example, `mc-26.4-v0.1.0`
+selects 26.4 and its numeric patch releases, including 26.4.1, for both loaders.
+Packaging validates the full distribution and changelog, then limits the JARs, checksums, manifest,
+release notes and Modrinth jobs to that series. A series with no stable targets fails validation.
+
+```powershell
+python scripts/prepare-release.py --tag mc-26.4-v0.1.0
+```
+
+Check `build/release/manifest.json` for previously published Minecraft/loader pairs before uploading.
+Once the new commit passes CI, tag it and run **Release** manually. Pushing an `mc-*` tag alone does
+not trigger publication. A single run creates a separate GitHub Release and can also publish to
+Modrinth when configured below. Set `publish_modrinth=false` for GitHub only.
+
+```powershell
+git tag -a mc-26.4-v0.1.0 -m "HUD Visibility v0.1.0 for Minecraft 26.4 and 26.4.1"
+git push origin mc-26.4-v0.1.0
+gh workflow run release.yml -f tag=mc-26.4-v0.1.0 -f publish_modrinth=true
+```
 
 ## Optional Modrinth publication
 
