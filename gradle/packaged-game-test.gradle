@@ -1,0 +1,38 @@
+// Exercise the distributable, not the classes compiled for this runtime.
+def target = rootProject.ext.targets[project.ext.minecraftTarget]
+def supplied = providers.gradleProperty("testJar").orNull
+def candidate = supplied == null
+    ? files(project(":versions:fabric-${target.fabricArtifact}").tasks.named("jar", Jar))
+    : files(rootProject.file(supplied))
+def testRun = "build/run/packaged-${UUID.randomUUID()}"
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "hud_visibility_gametest"
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+sourceSets.named("gametest") {
+    java.srcDirs = [rootProject.file("src/gametest/java")]
+    resources.srcDirs = [rootProject.file("src/gametest/resources")]
+    runtimeClasspath = runtimeClasspath.minus(sourceSets.main.output) + candidate
+}
+loom.runs.named("clientGameTest") {
+    runDir = testRun
+    vmArgs(target.clientJvmArgs ?: [])
+}
+tasks.named("runClientGameTest", JavaExec) {
+    dependsOn(candidate)
+    timeout = java.time.Duration.ofMinutes(5)
+    systemProperty("hud.test.minecraft", target.minecraft)
+    doFirst {
+        def file = candidate.singleFile
+        if (!file.isFile() || !file.name.endsWith(".jar")) throw new GradleException("Expected a packaged JAR: ${file}")
+        systemProperty("hud.test.jar", file.absolutePath)
+        logger.lifecycle("Testing ${file.name} on ${target.minecraft} in ${testRun}")
+    }
+}

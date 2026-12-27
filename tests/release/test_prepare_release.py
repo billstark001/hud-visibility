@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 spec = importlib.util.spec_from_file_location(
     "prepare_release", Path(__file__).resolve().parents[2] / "scripts/prepare-release.py")
@@ -22,26 +23,41 @@ class ReleaseBundleTest(unittest.TestCase):
     def fixture(self, version):
         (self.root / "gradle.properties").write_text(
             f"mod_version={version}\nmod_name=HUD Visibility\n"
-            "archives_base_name=hud-visibility\nmod_id=hud_visibility\n", encoding="utf-8")
+            "archives_base_name=hud-visibility\nmod_id=hud_visibility\n"
+            "release_installation=Install Cloth Config and Fabric API on Fabric.\n", encoding="utf-8")
         (self.root / "CHANGELOG.md").write_text(
             f"# Changelog\n\n## {version}\n\n- Independent visibility controls.\n", encoding="utf-8")
         distribution = self.root / "build/distributions"
         distribution.mkdir(parents=True, exist_ok=True)
         for previous in distribution.iterdir():
             previous.unlink()
+        rows = []
         for minecraft in self.targets:
             for loader in ("fabric", "neoforge"):
-                (distribution / f"hud-visibility-{version}+{minecraft}-{loader}.jar").write_bytes(
-                    f"verified {minecraft} {loader}".encode())
+                version_id = f"{version}+{minecraft}-{loader}"
+                name = f"hud-visibility-{version_id}.jar"
+                deps = ["cloth-config(required)"]
+                if loader == "fabric":
+                    deps += ["fabric-api(required)", "modmenu(optional)"]
+                rows.append(dict(loader=loader, minecraft=minecraft, filename=name,
+                                 dependencies=deps, gameVersions=[minecraft], javaVersion=25))
+                with zipfile.ZipFile(distribution / name, "w") as jar:
+                    if loader == "fabric":
+                        jar.writestr("fabric.mod.json", json.dumps({
+                            "id": "hud_visibility", "version": version_id, "depends": {"minecraft": minecraft}}))
+                    else:
+                        jar.writestr("META-INF/neoforge.mods.toml",
+                                     f'[[mods]]\nmodId="hud_visibility"\nversion="{version_id}"\n'
+                                     f'[[dependencies.hud_visibility]]\nmodId="minecraft"\nversionRange="[{minecraft}]"')
         (self.root / "build/target-manifest.json").write_text(json.dumps({
-            "modId": "hud_visibility", "version": version, "targets": self.targets}), encoding="utf-8")
+            "modId": "hud_visibility", "version": version, "targets": rows}), encoding="utf-8")
 
     def test_packages_every_target_with_exact_dependencies_and_checksums(self):
         result = release.prepare(self.root, "v0.1.0", "source-commit")
         self.assertEqual(8, len(result["artifacts"]))
         self.assertEqual("source-commit", result["source_commit"])
         self.assertFalse(result["prerelease"])
-        output = self.root / "build/release"
+        output = self.root / "build/release-bundle"
         self.assertEqual(8, len(list(output.glob("*.jar"))))
         for entry in result["artifacts"]:
             self.assertEqual(entry["sha256"], hashlib.sha256((output / entry["file"]).read_bytes()).hexdigest())
@@ -57,7 +73,7 @@ class ReleaseBundleTest(unittest.TestCase):
         tag = "mc-26.4-v0.1.0"
         result = release.prepare(self.root, tag, "new-commit")
         self.assertEqual(result, release.prepare(self.root, tag, "new-commit"))
-        output = self.root / "build/release"
+        output = self.root / "build/release-bundle"
         self.assertEqual(result, json.loads((output / "manifest.json").read_text(encoding="utf-8")))
         self.assertEqual(tag, result["tag"])
         self.assertEqual("HUD Visibility v0.1.0 for Minecraft 26.4, 26.4.1", result["release_name"])
@@ -98,10 +114,10 @@ class ReleaseBundleTest(unittest.TestCase):
 
     def test_rejects_mismatched_tag_without_touching_an_existing_bundle(self):
         release.prepare(self.root)
-        original = (self.root / "build/release/manifest.json").read_bytes()
+        original = (self.root / "build/release-bundle/manifest.json").read_bytes()
         with self.assertRaisesRegex(ValueError, "Release tag"):
             release.prepare(self.root, "v0.2.0")
-        self.assertEqual(original, (self.root / "build/release/manifest.json").read_bytes())
+        self.assertEqual(original, (self.root / "build/release-bundle/manifest.json").read_bytes())
 
     def test_rejects_missing_and_unexpected_jars(self):
         distribution = self.root / "build/distributions"
@@ -139,7 +155,7 @@ class ReleaseBundleTest(unittest.TestCase):
             self.assertEqual(channel, second["channel"])
             self.assertTrue(second["prerelease"])
             self.assertEqual(first, second)
-            self.assertEqual(8, len(list((self.root / "build/release").glob("*.jar"))))
+            self.assertEqual(8, len(list((self.root / "build/release-bundle").glob("*.jar"))))
 
 
 if __name__ == "__main__":

@@ -1,79 +1,45 @@
-# Releasing
+# Building, adding support and recovering a release
 
-CI validates the Gradle wrapper and GitHub Actions syntax, runs the Java and release-packaging tests,
-builds all targets, and checks their injection points, metadata, dependencies and translations.
-Release bundles include only distributable JARs.
+The Gradle target table owns the build inputs. Each row of `build/target-manifest.json` represents one runtime JAR, with the build Minecraft version, loader, Java level, filename, platform dependencies and an explicit `gameVersions` list. A version predicate in loader metadata controls admission. Only list versions verified with the same packaged JAR.
 
-## Prepare a version
+## Local checks
 
-1. Set `mod_version` in `gradle.properties` and add its nonempty section at the top of `CHANGELOG.md`.
-2. Keep `gradle/targets.gradle` current. `writeTargetManifest` supplies the Minecraft matrix to release packaging and Modrinth automatically.
-3. Run the checks below, commit, push `main`, and wait for CI to pass.
+Use JDK 25 and Python 3.11 or newer. On Unix use `./gradlew` and `python3`. None of these commands publishes files.
 
 ```powershell
-python -m unittest discover -s tests/release -v
-.\gradlew.bat testAll collectArtifacts writeTargetManifest --no-parallel
-python scripts/prepare-release.py --tag v0.1.0
+python -B -m unittest discover -s tests/release -v
+.\gradlew.bat releaseChecks --no-parallel
+python -B scripts/release.py bundle
 ```
 
-Replace the example tag with the version being released. Packaging rejects a mismatched tag/changelog,
-a stale target manifest, missing JARs, or unexpected JARs. The `build/release/` directory contains the selected
-runtime JARs, release notes, `SHA256SUMS`, and `manifest.json` with the source commit and per-file hashes.
+Inspect `build/release-bundle/` for runtime files, SHA256SUMS, manifest.json and release notes. The manifest includes the checked-out commit, per-file SHA-256 and SHA-512, loader and exact game versions. Run on a clean source commit when preparing a release. The checks reject missing and extra distribution JARs or overlapping (loader, game) claims. Targeted builds replace the contents of the generated distributions directory. Run a full build again before preparing a full bundle.
 
-## GitHub first
+For a one-file rehearsal, run the following on a commit with the matching Mod version. Select the **compiler** ID of the file. The second runtime of a shared file is not another upload target.
 
 ```powershell
-git tag -a v0.1.0 -m "HUD Visibility v0.1.0"
-git push origin v0.1.0
+.\gradlew.bat writeTargetManifest
+python -B scripts/release.py plan --mode supplement --targets fabric-26.4
+.\gradlew.bat releaseChecks "-PreleaseTargets=fabric-26.4" --no-parallel
+python -B scripts/release.py bundle --mode supplement --targets fabric-26.4
 ```
 
-The **Release** workflow checks out the exact tag, validates it against the version and changelog, tests/builds once,
-then publishes the JARs, checksums and manifest to GitHub. Pushing a `v*` tag publishes only to GitHub.
-Mod versions with a suffix become GitHub prereleases. Stable versions become regular releases.
-Only the GitHub publishing job has `contents: write`. The build receives no publishing secrets.
+## Release workflow
 
-To retry an existing tag, run **Release → Run workflow**, enter its tag and leave `publish_modrinth` disabled.
-This updates that tag's GitHub Release. Never move an already published tag to different code.
+Manual runs start with `dry_run=true`. Keep it enabled for a preview. With a release tag, this checks existing GitHub assets and, when enabled, public Modrinth versions before either publishing job. Conflicting files stop the workflow. Check the differences between the base tag and the chosen source for unrelated changes before supplementing a release. Confirm the exact targets, file digests, changelog and source commit before enabling uploads. The selected workflow ref is resolved to a commit SHA. Never move a published tag. A new release that changes an existing binary needs a fresh Mod version.
 
-## Add a Minecraft series to an existing mod version
+| Mode | Source | Result |
+| --- | --- | --- |
+| `release` | The matching `vX.Y.Z` tag | Build the full matrix, verify files, upload via a draft and publish it. Use a versioned changelog section. |
+| `supplement` | Selected ref with the same Mod version | Set `tag` to the existing published release. Supply new build IDs separated by commas or a selector like `series-26.4` for that stable series. Append only the selected files, batch-specific manifest and checksums. No existing files are replaced. |
+| `extend` | Current reviewed target table plus one original GitHub file | Add tested games to `gameVersions` first. Supply the existing tag, one binary ID, and `tested_sha256` of the previously published file. The workflow downloads that file, checks the pin, and appends a compatibility note. With Modrinth enabled, it updates the existing version by ID and verifies the union of supported games. No new JAR is built or uploaded. |
+| `retry` | Existing published GitHub assets | Recover original files by digest, optionally filtering by exact IDs. With Modrinth enabled, upload missing versions and skip matching ones. A remote superset of tested games is preserved. Conflicting identities or hashes fail. |
 
-Keep `mod_version` unchanged and use a new tag of the form `mc-<major>.<minor>-v<mod_version>`.
-Run the full build above before checking the supplemental bundle. For example, `mc-26.4-v0.1.0`
-selects 26.4 and its numeric patch releases, including 26.4.1, for both loaders.
-Packaging validates the full distribution and changelog, then limits the JARs, checksums, manifest,
-release notes and Modrinth jobs to that series. A series with no stable targets fails validation.
+Use a workflow ref whose `mod_version` and first released changelog section match the Mod version you are handling. For an older release, use a compatible maintenance ref. Retry trusts the published manifest. For legacy files without one it lists only the original Minecraft build target. Use extend with a tested SHA-256 to add more versions.
 
-```powershell
-python scripts/prepare-release.py --tag mc-26.4-v0.1.0
-```
+If GitHub upload itself failed, rerun the failed job with its original bundle. Use `retry` once the GitHub release is live. For locked releases, create a separate tag of the form `supplement-02-vX.Y.Z` on the supplemental source and dispatch `supplement` with that tag. It does not become Latest. Do not select a target already shipped under the base release. The previous `mc-26.4-vX.Y.Z` series tag is also recognized.
 
-Check `build/release/manifest.json` for previously published Minecraft/loader pairs before uploading.
-Once the new commit passes CI, tag it and run **Release** manually. Pushing an `mc-*` tag alone does
-not trigger publication. A single run creates a separate GitHub Release and can also publish to
-Modrinth when configured below. Set `publish_modrinth=false` for GitHub only.
+GitHub is checked before Modrinth. Enable `publish_modrinth` on manual runs to include it. Configure the repository variable `MODRINTH_PROJECT_ID` and secret `MODRINTH_TOKEN` for that project. Explicitly requesting an unconfigured destination fails before upload. The build has read-only repository access. Upload credentials are scoped to the publishing steps. Tag pushes follow the per-repository policy below.
 
-```powershell
-git tag -a mc-26.4-v0.1.0 -m "HUD Visibility v0.1.0 for Minecraft 26.4 and 26.4.1"
-git push origin mc-26.4-v0.1.0
-gh workflow run release.yml -f tag=mc-26.4-v0.1.0 -f publish_modrinth=true
-```
+## Project notes
 
-## Optional Modrinth publication
-
-Create the Modrinth project separately. Configure these repository settings:
-
-- Variable `MODRINTH_PROJECT_ID`: the project's ID or slug.
-- Secret `MODRINTH_TOKEN`: a token permitted to create project versions.
-
-Run **Release** manually for the existing tag with `publish_modrinth` enabled. For example:
-
-```powershell
-gh workflow run release.yml -f tag=v0.1.0 -f publish_modrinth=true
-```
-
-GitHub must publish successfully before the Modrinth jobs run. The jobs use the same verified build bundle,
-with one version per Minecraft/loader pair, an exact game version, and client-side metadata.
-Both loaders declare Cloth Config as required. Fabric additionally declares Fabric API as required and Mod Menu as optional.
-An explicitly requested Modrinth run fails clearly if its project ID or token is missing; ordinary GitHub releases need neither.
-
-Use `README_MODRINTH.md` for the project description. The local `scripts/build-modrinth.ps1` command only collects JARs; it never uploads them.
+Tag pushes publish to GitHub. Modrinth on tag push requires `MODRINTH_AUTO_PUBLISH=true`. Use [the packaged client tests](TESTING.md) for the Fabric 26.4 and 26.4.1 pair. The shared candidate must ship under a **new** Mod version since the published 0.1.0 files each pin a single game. NeoForge remains separate. The earlier `mc-26.4-v0.1.0` has four original assets and its own manifest. Use retry to recover those exact files.

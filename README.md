@@ -32,7 +32,9 @@ Invalid settings are logged and the existing file is preserved; defaults are use
 
 ## Version matrix
 
-Each Minecraft version has separate Fabric and NeoForge builds.
+The Fabric JAR labeled `+26.4-fabric` in new builds supports **both 26.4 and 26.4.1**.
+Use the matching Fabric API for your game. NeoForge needs separate files for these patches.
+For older releases, follow the version list on the download page.
 
 | Minecraft | Java | Fabric API | NeoForge | Cloth Config |
 | --- | --- | --- | --- | --- |
@@ -43,7 +45,6 @@ Each Minecraft version has separate Fabric and NeoForge builds.
 | 26.4 | 25 | 0.169.4+26.4 | 26.4.0.34-beta | 26.4.173 |
 | 26.4.1 | 25 | 0.170.1+26.4.1 | 26.4.1.5-beta | 26.4.173 |
 
-Choose the JAR for your exact Minecraft version, including the patch number.
 Fabric builds for 26.4 and 26.4.1 require Fabric Loader 0.20.0 or newer.
 
 ## Build and verify
@@ -51,12 +52,17 @@ Fabric builds for 26.4 and 26.4.1 require Fabric Loader 0.20.0 or newer.
 Run Gradle with JDK 25. Toolchains select Java 21 or 25 for each target.
 
 ```powershell
-.\gradlew.bat testAll collectArtifacts --no-parallel
+.\gradlew.bat releaseChecks --no-parallel
 ```
 
-Use `./gradlew` on Linux/macOS. Output: `build/distributions/hud-visibility-0.1.0+<minecraft>-<loader>.jar`.
+Use `./gradlew` on Linux/macOS. The full build stages 11 runtime JARs under `build/distributions/`
+and writes the version list for each file to `build/target-manifest.json`.
+To stage only the shared Fabric JAR, run `.\gradlew.bat releaseChecks "-PreleaseTargets=fabric-26.4" --no-parallel`.
+This still checks both runtimes. The manifest always lists every distributable.
 Individual tasks look like `:versions:fabric-26.4:build` or `:versions:neoforge-26.4.1:runClient`.
-`verifyArtifacts` checks all artifacts, their dependencies, entrypoints, mixins, translations, and Java levels.
+`verifyArtifacts` checks selected artifacts, their dependencies, entrypoints, mixins, translations, and Java levels.
+For the shared JAR it compares every packaged class with the 26.4.1 compilation.
+Run the [packaged client tests](docs/TESTING.md) before changing a shared version list or publishing that JAR.
 Unit tests cover policy combinations, independent feature switches, staged edits, persistence, missing settings, and malformed files.
 
 `scripts/run-local-client-smoke.ps1` launches the selected graphical clients, checks startup logs for initialization and Mixin errors, and stops only the processes it started.
@@ -80,6 +86,7 @@ Based on [billstark001/multi-version-loader-example-mod](https://github.com/bill
 
 CI checks workflow syntax, the Gradle wrapper, unit tests, all builds, Mixin targets, metadata, translations and release packaging.
 Tagging `v<mod_version>` publishes a GitHub Release with all matching JARs, SHA-256 checksums and a source/artifact manifest.
-Supplemental releases use a separate tag such as `mc-26.4-v0.1.0` and include only the selected Minecraft series.
-Modrinth publishing is an explicit option on a manual release run; configure `MODRINTH_PROJECT_ID` and `MODRINTH_TOKEN` first.
+Use `supplement` for additional files, `extend` for a tested existing file that already admits the new runtime,
+and `retry` for a failed upload. Manual runs default to a dry run.
+Configure `MODRINTH_PROJECT_ID` and `MODRINTH_TOKEN` before enabling Modrinth publishing.
 See [docs/RELEASING.md](docs/RELEASING.md) for validation, tagging and retry instructions.

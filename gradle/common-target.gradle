@@ -34,7 +34,7 @@ def resourceProperties = [
     modName            : rootProject.mod_name,
     modDescription     : rootProject.mod_description,
     modAuthor          : rootProject.mod_author,
-    minecraftRange     : target.minecraftRange,
+    minecraftRange     : groovy.json.JsonOutput.toJson(target.minecraftRange),
     minecraftNeoRange  : target.minecraftNeoRange,
     fabricLoaderRange  : ">=${target.fabricLoaderMin ?: rootProject.fabric_loader_min_version}",
     neoForgeRange      : target.neoForgeRange,
@@ -46,6 +46,10 @@ def resourceProperties = [
 
 processResources {
     inputs.properties(resourceProperties)
+    // Keep the source valid JSON for Loom while allowing a Fabric OR-list.
+    filesMatching("fabric.mod.json") {
+        filter { line -> line.replace('"${minecraftRange}"', resourceProperties.minecraftRange) }
+    }
     filesMatching(["fabric.mod.json", "META-INF/neoforge.mods.toml", "*.mixins.json"]) {
         expand(resourceProperties)
     }

@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string[]]$ReleaseTargets
 )
 
 $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
-$arguments = @("collectModrinthArtifacts")
-if ($SkipBuild) { $arguments += @("-x", "buildAll") }
+$arguments = @("collectModrinthArtifacts", "writeTargetManifest", "--no-parallel")
+if ($ReleaseTargets) { $arguments += "-PreleaseTargets=$($ReleaseTargets -join ',')" }
+if ($SkipBuild) { $arguments += @("-x", "buildSelected") }
 
 Push-Location -LiteralPath $projectRoot
 try {

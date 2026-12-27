@@ -10,8 +10,30 @@ plugins {
 apply from: rootProject.file("gradle/targets.gradle")
 
 def fabricProjectPaths = targets.keySet().collect { ":versions:fabric-${it}" }
-def allProjectPaths = targets.keySet().collectMany { minecraft ->
-    ["fabric", "neoforge"].collect { loader -> ":versions:${loader}-${minecraft}" }
+def releaseMatrix = targets.collectMany { minecraft, target ->
+    def loaders = target.fabricArtifact == minecraft ? ["fabric", "neoforge"] : ["neoforge"]
+    loaders.collect { loader ->
+        def fabric = loader == "fabric"
+        [minecraft: minecraft, loader: loader, javaVersion: target.javaVersion,
+         filename: "${archives_base_name}-${mod_version}+${minecraft}-${loader}.jar".toString(),
+         gameVersions: fabric ? target.fabricVersions : [minecraft],
+         dependencies: ["cloth-config(required)"] + (fabric ? ["fabric-api(required)", "modmenu(optional)"] : [])]
+    }
+}
+def byId = releaseMatrix.collectEntries { [("${it.loader}-${it.minecraft}".toString()): it] }
+def requested = providers.gradleProperty("releaseTargets").orNull
+def selection = requested == null ? byId.keySet().toList() : requested.split(",", -1).toList()
+if (selection.toSet().size() != selection.size() || !byId.keySet().containsAll(selection)) {
+    throw new GradleException("Invalid or repeated releaseTargets '${requested}'. Choose from ${byId.keySet()}")
+}
+def selected = selection.collect { byId[it] }
+def buildTasks = { matrix ->
+    matrix.collectMany { row ->
+        row.gameVersions.collect { mc ->
+            // The other runtime still compiles and verifies all Mixin anchors.
+            ":versions:${row.loader}-${mc}:" + (mc == row.minecraft ? "build" : "check")
+        }
+    }
 }
 
 tasks.register("cleanIdeaRunConfigurations", Delete) {
@@ -33,7 +55,13 @@ tasks.register("syncIdeaRunConfigurations") {
 tasks.register("buildAll") {
     group = "build"
     description = "Builds every configured Minecraft and loader target."
-    dependsOn(allProjectPaths.collect { "${it}:build" })
+    dependsOn(buildTasks(releaseMatrix))
+}
+
+tasks.register("buildSelected") {
+    group = "build"
+    description = "Builds only requested artifacts and checks their additional runtimes."
+    dependsOn(requested == null ? ["buildAll"] : buildTasks(selected))
 }
 
 tasks.register("testAll") {
@@ -48,13 +76,13 @@ tasks.register("writeTargetManifest") {
     def manifestFile = layout.buildDirectory.file("target-manifest.json")
     inputs.property("modId", rootProject.mod_id)
     inputs.property("version", rootProject.mod_version)
-    inputs.property("targets", targets.keySet().toList())
+    inputs.property("targets", groovy.json.JsonOutput.toJson(releaseMatrix))
     outputs.file(manifestFile)
     doLast {
         def output = manifestFile.get().asFile
         output.parentFile.mkdirs()
         output.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(
-            [modId: rootProject.mod_id, version: rootProject.mod_version, targets: targets.keySet().toList()]
+            [modId: rootProject.mod_id, version: rootProject.mod_version, targets: releaseMatrix]
         )), "UTF-8")
     }
 }
@@ -88,26 +116,25 @@ targets.each { minecraft, target ->
 }
 
 def distributableJars = {
-    targets.collectMany { minecraft, target ->
-        ["fabric", "neoforge"].collect { loader ->
-            def module = project(":versions:${loader}-${minecraft}")
-            def jarTask = loader == "fabric" && target.remappedFabric ? "remapJar" : "jar"
-            [minecraft: minecraft, loader: loader, target: target,
-             file: module.tasks.named(jarTask).get().archiveFile.get().asFile]
-        }
+    selected.collect { row ->
+        def target = targets[row.minecraft]
+        def module = project(":versions:${row.loader}-${row.minecraft}")
+        def jarTask = row.loader == "fabric" && target.remappedFabric ? "remapJar" : "jar"
+        row + [target: target, file: module.tasks.named(jarTask).get().archiveFile.get().asFile]
     }
 }
 
 tasks.register("verifyArtifacts") {
     group = "verification"
-    description = "Checks metadata, dependencies, mixins, translations and bytecode in all built JARs."
-    dependsOn("buildAll")
+    description = "Checks metadata, dependencies, mixins, translations and bytecode in selected JARs."
+    dependsOn("buildSelected")
     doLast {
         def require = { boolean condition, String message ->
             if (!condition) throw new GradleException(message)
         }
         distributableJars().each { artifact ->
             require(artifact.file.isFile(), "Missing JAR: ${artifact.file}")
+            require(artifact.file.name == artifact.filename, "Unexpected artifact name: ${artifact.file.name}")
             new ZipFile(artifact.file).withCloseable { archive ->
                 def readText = { String path ->
                     def entry = archive.getEntry(path)
@@ -148,7 +175,27 @@ tasks.register("verifyArtifacts") {
                     require(metadata.depends["cloth-config"] == ">=${artifact.target.clothConfig}", "Missing Cloth Config dependency")
                     require(metadata.id == rootProject.mod_id, "Incorrect Fabric mod ID")
                     require(metadata.version == expectedVersion, "Incorrect Fabric version")
-                    require(metadata.depends.minecraft == artifact.target.minecraftRange, "Incorrect Fabric target")
+                    def declared = metadata.depends.minecraft
+                    require((declared instanceof List ? declared : [declared]) == artifact.gameVersions,
+                        "Incorrect Fabric target for ${artifact.filename}")
+                    artifact.gameVersions.findAll { it != artifact.minecraft }.each { mc ->
+                        def other = targets[mc]
+                        require(other.javaVersion == artifact.javaVersion &&
+                                other.clothConfig == artifact.target.clothConfig &&
+                                other.fabricLoaderMin == artifact.target.fabricLoaderMin &&
+                                !other.remappedFabric && !artifact.target.remappedFabric,
+                            "Cannot share Fabric metadata across ${artifact.minecraft} and ${mc}")
+                        def dir = project(":versions:fabric-${mc}").tasks.named("compileJava").get().destinationDirectory.get().asFile
+                        def files = fileTree(dir).matching { include "**/*.class" }.files
+                        def entries = archive.entries().findAll { it.name.endsWith(".class") }
+                        require(!files.isEmpty() && files.size() == entries.size(), "Different class count for ${mc}")
+                        entries.each { entry ->
+                            def otherFile = new File(dir, entry.name)
+                            require(otherFile.isFile() && archive.getInputStream(entry).withCloseable {
+                                Arrays.equals(it.bytes, otherFile.bytes)
+                            }, "Shared class differs on ${mc}: ${entry.name}. Split this target.")
+                        }
+                    }
                     require(metadata.depends.fabricloader == ">=${artifact.target.fabricLoaderMin ?: rootProject.fabric_loader_min_version}",
                         "Incorrect Fabric Loader requirement")
                     require(metadata.depends.java == ">=${artifact.target.javaVersion}", "Incorrect Fabric Java requirement")
@@ -191,4 +238,10 @@ tasks.register("collectModrinthArtifacts", Sync) {
     dependsOn("verifyArtifacts")
     from { distributableJars().collect { it.file } }
     into layout.buildDirectory.dir("modrinth")
+}
+
+tasks.register("releaseChecks") {
+    group = "verification"
+    description = "Tests the mod and stages selected distributions with the full release matrix."
+    dependsOn("testAll", "collectArtifacts", "writeTargetManifest")
 }

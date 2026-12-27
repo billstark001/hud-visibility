@@ -77,6 +77,7 @@ ext.targets = [
     ],
     "26.4.1": [
         minecraft           : "26.4.1",
+        fabricArtifact      : "26.4",
         clientJvmArgs       : ["-XX:StackShadowPages=32", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED"],
         javaVersion         : 25,
         fabricLoader        : "0.20.1",
@@ -93,3 +94,19 @@ ext.targets = [
         preprocessorVersion : 260401
     ]
 ]
+
+// A test runtime can reuse another target's published Fabric JAR. Only explicitly
+// listed versions are advertised. A new patch stays independent by default.
+targets.each { version, target ->
+    def compiler = target.fabricArtifact ?: version
+    if (!targets.containsKey(compiler) || (targets[compiler].fabricArtifact ?: compiler) != compiler) {
+        throw new GradleException("Unknown or chained Fabric artifact for ${version}: ${compiler}")
+    }
+    target.fabricArtifact = compiler
+}
+targets.each { version, target ->
+    target.fabricVersions = targets.findAll { mc, runtime -> runtime.fabricArtifact == version }.keySet().toList()
+    if (target.fabricVersions.size() > 1) {
+        target.minecraftRange = target.fabricVersions
+    }
+}

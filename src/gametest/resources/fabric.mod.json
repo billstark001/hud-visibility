@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "hud_visibility_gametest",
+  "version": "1.0.0",
+  "name": "HUD Visibility packaged client tests",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["io.github.billstark001.hudvisibility.gametest.HudClientGameTest"]
+  },
+  "depends": {
+    "fabric-client-gametest-api-v1": "*",
+    "hud_visibility": "*"
+  }
+}

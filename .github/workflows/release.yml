@@ -2,43 +2,80 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
+      mode:
+        description: Select an operation
+        type: choice
+        options: [release, supplement, extend, retry]
+        required: true
       tag:
-        description: "Existing tag for a full release (v0.1.0) or additional builds (mc-26.4-v0.1.0)"
+        description: 'Release tag, e.g. v0.1.0'
         required: true
         type: string
-      publish_modrinth:
-        description: "Also publish the selected builds to Modrinth after GitHub succeeds"
-        required: true
-        default: false
+      targets:
+        description: 'Binary IDs separated by commas, e.g. fabric-26.4 or series-26.4'
+        type: string
+      tested_sha256:
+        description: SHA-256 of the tested GitHub asset (required for extend)
+        type: string
+      dry_run:
+        description: Prepare and verify only
         type: boolean
+        default: true
+      publish_modrinth:
+        description: Synchronize Modrinth after GitHub
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: mod-release
   cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_MODE: ${{ inputs.mode || 'release' }}
+  RELEASE_TARGETS: ${{ inputs.targets }}
+  TESTED_SHA256: ${{ inputs.tested_sha256 }}
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.bundle.outputs.version }}
-      tag: ${{ steps.bundle.outputs.tag }}
-      release_name: ${{ steps.bundle.outputs.release_name }}
       channel: ${{ steps.bundle.outputs.channel }}
-      prerelease: ${{ steps.bundle.outputs.prerelease }}
       matrix: ${{ steps.bundle.outputs.matrix }}
-    env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      modrinth: ${{ steps.policy.outputs.modrinth }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ (env.RELEASE_MODE == 'release' || startsWith(env.RELEASE_TAG, 'supplement-') && env.RELEASE_MODE == 'supplement') && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+          persist-credentials: false
+      - name: Check publishing configuration before any upload
+        id: policy
+        env:
+          REQUESTED: ${{ inputs.publish_modrinth }}
+          AUTO: ${{ github.event_name == 'push' && vars.MODRINTH_AUTO_PUBLISH == 'true' }}
+          HAS_PROJECT: ${{ vars.MODRINTH_PROJECT_ID != '' }}
+          HAS_TOKEN: ${{ secrets.MODRINTH_TOKEN != '' }}
+        run: |
+          enabled=false
+          if [[ "$REQUESTED" == true || "$AUTO" == true ]]; then
+            if [[ "$HAS_PROJECT" == true && "$HAS_TOKEN" == true ]]; then
+              enabled=true
+            elif [[ "$REQUESTED" == true ]]; then
+              echo "::error::Configure MODRINTH_PROJECT_ID and MODRINTH_TOKEN first"
+              exit 1
+            else
+              echo "::notice::Modrinth not configured, continuing with GitHub only"
+            fi
+          fi
+          echo "modrinth=$enabled" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/wrapper-validation@v6
       - uses: actions/setup-java@v5
         with:
@@ -47,90 +84,108 @@ jobs:
             21
             25
       - uses: gradle/actions/setup-gradle@v6
-      - name: Test release validation
-        run: python3 -m unittest discover -s tests/release -v
-      - name: Build and verify all targets once
-        run: ./gradlew testAll collectArtifacts writeTargetManifest --no-parallel --stacktrace
-      - name: Validate tag, changelog, matrix and release bundle
+      - run: python3 -B -m unittest discover -s tests/release -v
+      - run: python3 scripts/release.py configure
+      - name: Resolve the binary matrix
+        id: plan
+        run: |
+          ./gradlew "-Pmod_version=$BUILD_VERSION" writeTargetManifest --no-parallel --stacktrace
+          python3 scripts/release.py plan
+      - name: Build only the requested binaries and required tests
+        if: env.RELEASE_MODE == 'release' || env.RELEASE_MODE == 'supplement'
+        env:
+          SELECTED: ${{ steps.plan.outputs.targets }}
+        run: |
+          args=()
+          if [[ -n "$SELECTED" ]]; then args+=("-PreleaseTargets=$SELECTED"); fi
+          ./gradlew "-Pmod_version=$BUILD_VERSION" releaseChecks --no-parallel --stacktrace "${args[@]}"
+      - name: Verify local output or recover original assets
         id: bundle
-        run: python3 scripts/prepare-release.py --tag "$RELEASE_TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release.py bundle
+          cat build/release-bundle/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Check remote file conflicts without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODRINTH_PROJECT_ID: ${{ steps.policy.outputs.modrinth == 'true' && vars.MODRINTH_PROJECT_ID || '' }}
+        run: python3 scripts/release.py preview
       - uses: actions/upload-artifact@v7
         with:
-          name: release-${{ steps.bundle.outputs.tag }}
-          path: build/release/
+          name: release-${{ github.run_id }}
+          path: build/release-bundle/
           if-no-files-found: error
           retention-days: 14
-      - name: Capture unit test reports
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-test-reports-${{ github.run_id }}
-          path: |
-            tests/unit/build/test-results/test/
-            tests/unit/build/reports/tests/test/
-          if-no-files-found: ignore
 
   publish-github:
     needs: build
+    if: github.event_name == 'push' || !inputs.dry_run
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: release-${{ needs.build.outputs.tag }}
-          path: build/release
-      - name: Verify artifact checksums
-        working-directory: build/release
-        run: sha256sum --check SHA256SUMS
-      - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.build.outputs.tag }}
-          name: ${{ needs.build.outputs.release_name }}
-          body_path: build/release/release-notes.md
-          prerelease: ${{ needs.build.outputs.prerelease }}
-          fail_on_unmatched_files: true
-          files: |
-            build/release/*.jar
-            build/release/SHA256SUMS
-            build/release/manifest.json
+          name: release-${{ github.run_id }}
+          path: build/release-bundle
+      - name: Publish missing assets without replacing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_APPROVED: 'true'
+        run: python3 scripts/release.py github
 
   publish-modrinth:
     needs: [build, publish-github]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_modrinth }}
+    if: needs.build.outputs.modrinth == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    env:
+      RELEASE_FILE: ${{ matrix.file }}
+      MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
     steps:
-      - name: Check Modrinth configuration
-        env:
-          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-        shell: bash
-        run: |
-          test -n "$MODRINTH_PROJECT_ID" || { echo '::error::Set the MODRINTH_PROJECT_ID repository variable.'; exit 1; }
-          test -n "$MODRINTH_TOKEN" || { echo '::error::Set the MODRINTH_TOKEN repository secret.'; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: release-${{ needs.build.outputs.tag }}
-          path: build/release
-      - name: Verify artifact checksums
-        working-directory: build/release
-        run: sha256sum --check SHA256SUMS
-      - name: Publish Minecraft ${{ matrix.minecraft }} ${{ matrix.loader }}
-        uses: Kir-Antipov/mc-publish@v3.3
+          name: release-${{ github.run_id }}
+          path: build/release-bundle
+      - name: Check remote hashes and extend an existing entry when requested
+        id: remote
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PUBLISH_APPROVED: 'true'
+        run: python3 scripts/release.py modrinth
+      - uses: Kira-NT/mc-publish@v3.3.2
+        if: steps.remote.outputs.upload == 'true'
         with:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: build/release/${{ matrix.file }}
-          name: HUD Visibility v${{ needs.build.outputs.version }} for Minecraft ${{ matrix.minecraft }} (${{ matrix.loader }})
+          files: build/release-bundle/${{ matrix.file }}
+          name: "HUD Visibility v${{ needs.build.outputs.version }} for Minecraft ${{ matrix.label }} (${{ matrix.loader }})"
           version: ${{ needs.build.outputs.version }}+${{ matrix.minecraft }}-${{ matrix.loader }}
           version-type: ${{ needs.build.outputs.channel }}
-          changelog-file: build/release/release-notes.md
-          game-versions: ${{ matrix.minecraft }}
+          changelog-file: build/release-bundle/release-notes.md
+          game-versions: ${{ matrix.games }}
           game-version-filter: none
           loaders: ${{ matrix.loader }}
           environment: client
           dependencies: ${{ matrix.dependencies }}
+          modrinth-unfeature-mode: none
+          retry-attempts: 1
+      - name: Verify uploaded version and SHA-512
+        if: steps.remote.outputs.upload == 'true'
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PUBLISH_APPROVED: 'true'
+        run: python3 scripts/release.py confirm

@@ -73,3 +73,7 @@ if (target.remappedFabric) {
     tasks.named("remapSourcesJar").configure { enabled = false }
     tasks.named("sourcesJar").configure { archiveClassifier = "sources" }
 }
+
+if (target.fabricArtifact == "26.4") {
+    apply from: rootProject.file("gradle/packaged-game-test.gradle")
+}
